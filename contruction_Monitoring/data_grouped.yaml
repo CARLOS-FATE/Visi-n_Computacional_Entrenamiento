@@ -1,0 +1,8 @@
+# Generado por split_by_original.py: partición por foto original, sin fugas.
+path: D:/YOLO/contruction_Monitoring/dataset_grouped
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 5
+names: ['zapatos_de_seguridad', 'casco', 'chaleco', 'guantes', 'trabajador']

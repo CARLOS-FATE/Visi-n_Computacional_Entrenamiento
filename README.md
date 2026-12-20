@@ -1,92 +1,131 @@
-# 🦺 Monitoreo de seguridad en obras con visión por computador
-
-Modelo **YOLOv8** entrenado para detectar si los trabajadores de una obra usan su **equipo de protección personal (EPP)**: casco, chaleco, zapatos de seguridad y guantes. Procesa video, sigue a cada trabajador y genera un reporte en Excel con quién cumple y quién no.
+# Visión Computacional: monitoreo de EPP en obra
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![YOLOv8](https://img.shields.io/badge/YOLOv8-Ultralytics-111F68)
 ![OpenCV](https://img.shields.io/badge/OpenCV-5C3EE8?logo=opencv&logoColor=white)
 ![Roboflow](https://img.shields.io/badge/Dataset-Roboflow-6706CE)
 
----
+Proyecto de aprendizaje: un detector YOLO (Ultralytics, YOLOv8n) entrenado con un dataset
+pequeño para reconocer equipos de protección personal (EPP), y un script que intenta
+comprobar en un video si cada trabajador lleva casco, chaleco y zapatos de seguridad.
 
-## 📸 Resultado
+> **Estado:** prototipo. El detector reconoce sobre todo **cascos**. La validación por
+> trabajador está implementada y probada con datos sintéticos, pero con el modelo
+> actual no da resultados en video, porque el modelo no detecta la clase `trabajador`
+> (ver [Limitaciones](#limitaciones)).
 
-| Predicciones del modelo (validación) | Prueba sobre una imagen nueva |
+## Ejemplos
+
+| Predicciones de `train8` (imágenes de validación, varias repetidas del entrenamiento) | Detección de casco en una imagen de prueba |
 | :---: | :---: |
-| ![Predicciones sobre el set de validación](contruction_Monitoring/runs/detect/train8/val_batch0_pred.jpg) | ![Detección de casco en una imagen de prueba](contruction_Monitoring/runs/detect/predict/image0.jpg) |
+| ![Predicciones de train8](contruction_Monitoring/runs/detect/train8/val_batch0_pred.jpg) | ![Detección de casco en una imagen de prueba](contruction_Monitoring/runs/detect/predict/image0.jpg) |
 
----
+## Qué hace el código
 
-## 💡 El problema y la solución
+Todo está en `contruction_Monitoring/`:
 
-Revisar a mano que cada trabajador lleve casco, chaleco y zapatos de seguridad es lento y se presta a omisiones, y un descuido puede terminar en un accidente grave.
+| Archivo | Función |
+|---|---|
+| `yolo_model.py` | Carga los pesos (`runs/detect/train8/weights/best.pt`) y devuelve cajas `[x1, y1, x2, y2, conf, clase]`. |
+| `tracker.py` | Seguimiento entre cuadros con [norfair](https://github.com/tryolabs/norfair). Asigna un ID **por caja**: casco, chaleco y persona reciben IDs distintos. |
+| `detection.py` | `process_frame(frame)`: detección, tracking y dibujo. Devuelve `(x1, y1, x2, y2, id, class_id)`. |
+| `epp_validator.py` | Convierte el número de clase en nombre y asigna cada EPP al trabajador cuya caja contiene el centro del EPP (con un 10 % de margen; si hay varios candidatos, gana el de mayor solape). Devuelve, por trabajador, `Cumple` o `No Cumple` y qué EPP le falta. |
+| `monitor.py` | Recorre el video de `config.yaml`, valida el EPP en cada cuadro, lo muestra en pantalla y genera el reporte. |
+| `report_generator.py` | Genera un CSV detallado y otro de resumen por ID: primera y última aparición, duración y, cuando viene de `monitor.py`, el % de cuadros en que el trabajador cumplió. |
+| `run.py` | Variante sin validación de EPP: solo detección, tracking y reporte por objeto. |
+| `split_by_original.py` | Rehace la partición del dataset por foto original (ver más abajo). |
+| `train_model.py` | Entrena YOLOv8n con `data_grouped.yaml`. |
+| `tests/` | Pruebas de la validación de EPP y del reporte. |
 
-Este proyecto automatiza esa revisión: una cámara graba la obra, el modelo detecta a cada **trabajador** y sus implementos, un *tracker* le asigna un ID para seguirlo entre fotogramas, y el sistema valida si usa los 3 EPP obligatorios (casco, chaleco y zapatos). Al final genera un **reporte en Excel**.
+Clases: `zapatos_de_seguridad`, `casco`, `chaleco`, `guantes`, `trabajador`.
+Los guantes se detectan, pero no forman parte del EPP obligatorio.
 
-```
-Video de la obra ─▶ YOLOv8 (detección) ─▶ Tracker (ID por trabajador) ─▶ Validación de EPP ─▶ Reporte Excel + video anotado
-```
+## Datos
 
----
+Dataset etiquetado en Roboflow (`obreros_seguridads`, versión 3, licencia CC BY 4.0).
 
-## 🧠 Modelo y dataset
+- **60 fotos originales.**
+- **Este repositorio público trae 99 de las 165 imágenes.** Las 66 restantes se
+  retiraron de GitHub; las métricas y la partición de abajo se calcularon con las 165,
+  así que `split_by_original.py` dará otro reparto con las que hay aquí.
+- Roboflow generó **3 versiones aumentadas** de cada foto de entrenamiento (volteo,
+  recorte de hasta 16 %, rotación de ±15°, brillo de ±15 % y desenfoque). Por eso el
+  export trae 165 imágenes, aunque **solo hay 60 fotos distintas**.
+- Etiquetas: la mitad son cascos. La clase `trabajador` tiene **3 etiquetas** en todo
+  el entrenamiento y ninguna en validación.
 
-| | |
-| --- | --- |
-| **Modelo** | YOLOv8 (Ultralytics), 50 épocas |
-| **Dataset** | [obreros_seguridads v3](https://universe.roboflow.com/ia-vision-hgnne/obreros_seguridads/dataset/3) (Roboflow), 144 imágenes, licencia CC BY 4.0 |
-| **Clases (5)** | `trabajador`, `casco`, `chaleco`, `zapatos_de_seguridad`, `guantes` |
+### Problemas encontrados en el export original (`dataset/`)
 
-### Métricas (validación, última época)
+1. **Fuga entre train y validación.** 6 de las 11 imágenes de `valid/` (y 1 de las 7
+   de `test/`) son **copias idénticas byte a byte** de imágenes de `train/`: casco,
+   casco2, chaleco_naranja, chaleco_verde, zapatos_seguridad y zapatos_seguridad1.
+2. **Clase duplicada.** El export tiene 6 clases (`Zapatos_de_seguridad` y
+   `zapatos_de_seguridad`, ids 0 y 5), pero `data.yaml` declaraba `nc: 5`. Ultralytics
+   descarta entera cualquier imagen con una clase fuera de rango, así que el
+   entrenamiento usó **69 de 147** imágenes y la validación, **8 de 11**. De esas 8,
+   6 eran las copias de train.
 
-| Precisión | Recall | mAP@50 | mAP@50-95 |
-| :---: | :---: | :---: | :---: |
-| **0.89** | **0.62** | **0.62** | **0.47** |
+### Partición corregida (`split_by_original.py`)
 
-| Curvas de entrenamiento | Matriz de confusión |
-| :---: | :---: |
-| ![Resultados del entrenamiento](contruction_Monitoring/runs/detect/train8/results.png) | ![Matriz de confusión](contruction_Monitoring/runs/detect/train8/confusion_matrix_normalized.png) |
-
-> La precisión alta indica que, cuando el modelo detecta un implemento, casi siempre acierta. El recall más bajo muestra que aún se le escapan algunos objetos: el siguiente paso es ampliar el dataset (144 imágenes es poco) y entrenar más épocas.
-
----
-
-## 📂 Estructura
-
-```text
-contruction_Monitoring/
-├── train_model.py        # Entrenamiento del modelo YOLOv8
-├── test_model.py         # Prueba del modelo sobre una imagen
-├── monitor.py            # Procesa un video: detección + validación de EPP + reporte
-├── detection.py          # Detección y anotación por fotograma
-├── tracker.py            # Seguimiento de trabajadores entre fotogramas
-├── report_generator.py   # Reporte en Excel
-├── extract_frames.py     # Extrae fotogramas de un video para etiquetar
-├── config.yaml           # Rutas del modelo, umbrales y salidas
-├── data.yaml             # Rutas del dataset y clases
-└── runs/detect/train8/   # Pesos (best.pt), métricas y gráficos del entrenamiento
-```
-
----
-
-## 🚀 Cómo usarlo
-
-```bash
-git clone https://github.com/CARLOS-FATE/Visi-n_Computacional_Entrenamiento.git
-cd Visi-n_Computacional_Entrenamiento/contruction_Monitoring
-pip install ultralytics opencv-python norfair pyyaml pandas openpyxl
+```powershell
+cd contruction_Monitoring
+python split_by_original.py
 ```
 
-1. **Ajusta las rutas** en `data.yaml` y `config.yaml` (por defecto apuntan a `D:/YOLO/...`).
-2. **Probar el modelo** con una imagen: `python test_model.py`
-3. **Analizar un video** y generar el reporte: `python monitor.py`
-4. **Reentrenar** con tu propio dataset: `python train_model.py`
+El script agrupa las imágenes por foto original (el texto antes de `.rf.`), quita las 7
+copias exactas, fusiona la clase 5 en la 0 y reparte los originales 70/15/15 con una
+semilla fija, comprobando que validación y prueba tengan casco, chaleco y zapatos.
+Validación y prueba reciben una sola versión de cada foto. El resultado queda en
+`dataset_grouped/` (no se versiona; se regenera con el script) y en `data_grouped.yaml`:
 
-Los pesos entrenados están en `runs/detect/train8/weights/best.pt`.
+| Partición | Fotos originales | Imágenes |
+|---|---|---|
+| train | 42 | 112 (con aumentos) |
+| valid | 9 | 9 |
+| test | 9 | 9 |
 
----
+## Resultados
 
-## 👤 Autor
+| Medición | Imágenes | Precisión | Recall | mAP@50 | mAP@50-95 |
+|---|---|---|---|---|---|
+| Validación de `train8` reportada al entrenar | 8 (6 copiadas de train) | 0.89 | 0.62 | 0.62 | 0.47 |
+| `train8` en las 6 fotos de `test/` que no aparecen en train | 6 (42 objetos) | 0.77 | 0.34 | 0.35 | 0.15 |
+
+La primera fila **no mide la generalización**: la mayoría de las imágenes de
+validación estaban también en entrenamiento. La segunda es la estimación honesta que
+hay ahora, pero con 6 fotos es muy imprecisa. Por clase, en esas 6 fotos: casco
+mAP@50 0.63, chaleco 0.41 y zapatos 0.00 (no detecta ninguno). No había guantes ni
+trabajadores en esas fotos.
+
+Pendiente: reentrenar con `data_grouped.yaml` y medir en su partición de prueba.
+
+## Limitaciones
+
+- **El modelo no detecta trabajadores.** Con 3 ejemplos de `trabajador`, en los
+  primeros 60 cuadros de `dataset/sample_video.mp4` el modelo solo detecta cascos
+  (188 cajas y ningún trabajador), así que `monitor.py` no puede emitir un veredicto.
+  Hace falta etiquetar personas en escenas de obra o usar un detector de personas
+  preentrenado (por ejemplo, la clase `person` de COCO) para obtener la caja del
+  trabajador.
+- `process_frame` sobre una sola imagen devuelve una lista vacía, porque el tracker de
+  norfair espera varios cuadros antes de confirmar un objeto. Para fotos sueltas, usa
+  `test_model.py`.
+- Las rutas de `config.yaml`, `data.yaml` y `detection.py` son absolutas
+  (`D:/YOLO/...`).
+- El modelo se entrenó en CPU (unos 27 minutos para 50 épocas).
+
+## Uso
+
+Requisitos: Python 3.11, `ultralytics`, `opencv-python`, `norfair`, `pandas` y `pyyaml`.
+
+```powershell
+cd contruction_Monitoring
+python -m unittest discover -s tests -v   # pruebas de validación EPP y reporte
+python monitor.py                        # video de config.yaml -> output/
+python train_model.py                    # reentrenar con data_grouped.yaml
+```
+
+## Autor
 
 **Carlos Ramirez** — Full Stack Developer
 

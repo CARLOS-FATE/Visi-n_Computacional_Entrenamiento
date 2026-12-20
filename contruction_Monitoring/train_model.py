@@ -4,8 +4,10 @@ from ultralytics import YOLO
 from pathlib import Path
 
 # Configuración
-DATA_PATH = Path("../data.yaml")  # Asegúrate de que este archivo esté en formato válido para YOLOv11
-MODEL_ARCH = "yolov8s.pt"         # Puedes usar yolov8n.pt, yolov8m.pt, yolov8l.pt o tu propio .pt preentrenado
+HERE = Path(__file__).resolve().parent
+# Partición por foto original generada con split_by_original.py (sin fugas train/valid).
+DATA_PATH = HERE / "data_grouped.yaml"
+MODEL_ARCH = str(HERE / "yolov8n.pt")  # el mismo punto de partida que el modelo train8
 EPOCHS = 50
 IMG_SIZE = 640
 BATCH_SIZE = 16
@@ -18,7 +20,7 @@ def train_model():
         epochs=EPOCHS,
         imgsz=IMG_SIZE,
         batch=BATCH_SIZE,
-        project="runs/train",
+        project=str(HERE / "runs" / "train"),
         name=PROJECT_NAME,
         verbose=True
     )

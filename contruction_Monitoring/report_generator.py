@@ -18,7 +18,10 @@ def generate_report(data, output_path, class_names=None):
     Genera reportes detallado y resumen en formato CSV.
 
     Args:
-        data (list): Lista de tuplas (ID, Objeto, Tiempo Detectado en ms, duración=0).
+        data (list): Lista de tuplas (ID, Objeto, Tiempo Detectado en ms, extra).
+            `extra` puede ser 0 (run.py) o el estado de EPP 'Cumple' / 'No Cumple'
+            (monitor.py); si es texto, el reporte añade el % de cuadros en que
+            cada trabajador cumplió.
         output_path (str): Carpeta donde se guardarán los archivos.
         class_names (list or dict): Lista o diccionario con los nombres de clases.
 
@@ -44,7 +47,8 @@ def generate_report(data, output_path, class_names=None):
 
         processed_data.append((obj_id, clase, tiempo, duracion))
 
-    df = pd.DataFrame(processed_data, columns=['ID', 'Objeto', 'Tiempo Detectado (ms)', 'Duración Placeholder'])
+    df = pd.DataFrame(processed_data, columns=['ID', 'Objeto', 'Tiempo Detectado (ms)', 'Extra'])
+    con_estado = df['Extra'].map(lambda v: isinstance(v, str)).all()
 
     # Reporte detallado por objeto/ID
     detalle = df.groupby(['ID', 'Objeto'])['Tiempo Detectado (ms)'].agg(['min', 'max']).reset_index()
@@ -53,6 +57,13 @@ def generate_report(data, output_path, class_names=None):
         'min': 'Primer Detección (ms)',
         'max': 'Última Detección (ms)'
     })
+
+    if con_estado:
+        df['Cumple'] = df['Extra'] == 'Cumple'
+        cumple = df.groupby(['ID', 'Objeto'])['Cumple'].agg(['size', 'mean']).reset_index()
+        cumple = cumple.rename(columns={'size': 'Cuadros', 'mean': '% Cuadros Cumple'})
+        cumple['% Cuadros Cumple'] = (cumple['% Cuadros Cumple'] * 100).round(1)
+        detalle = detalle.merge(cumple, on=['ID', 'Objeto'])
 
     # Resumen por tipo de objeto
     resumen = detalle.groupby('Objeto').agg({

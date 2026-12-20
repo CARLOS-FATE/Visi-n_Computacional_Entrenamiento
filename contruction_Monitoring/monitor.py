@@ -5,7 +5,8 @@ import yaml
 import datetime
 from pathlib import Path
 
-from detection import process_frame  
+from detection import process_frame, model
+from epp_validator import validar_epp
 from report_generator import generate_report
 
 # ==================== CONFIGURACIÓN ====================
@@ -20,25 +21,10 @@ Path(OUTPUT_PATH).mkdir(parents=True, exist_ok=True)
 Path(LOG_PATH).mkdir(parents=True, exist_ok=True)
 
 # ==================== VALIDACIÓN EPP ====================
-def validar_epp(detecciones):
-    """
-    Verifica por ID si usa los 3 EPP: casco, chaleco y zapatos.
-    """
-    estado_por_id = {}
-
-    for x1, y1, x2, y2, obj_id, label in detecciones:
-        if obj_id not in estado_por_id:
-            estado_por_id[obj_id] = set()
-        estado_por_id[obj_id].add(label)
-
-    cumplimiento = {
-    obj_id: 'Cumple' if all(epp in items for epp in ['casco', 'chaleco', 'zapatos_de_seguridad'])
-    else 'No Cumple'
-    for obj_id, items in estado_por_id.items()
-    }
-
-
-    return cumplimiento
+# `process_frame` devuelve números de clase y un ID de tracking distinto para
+# cada caja (casco, chaleco, persona...). La validación convierte el número a
+# nombre y asigna cada EPP al trabajador cuya caja lo contiene.
+CLASS_NAMES = model.names
 
 # ==================== PROCESAMIENTO ====================
 detections_log = []
@@ -59,18 +45,22 @@ while True:
         processed_frame, detecciones = process_frame(frame)
     except Exception as e:
         print(f"⚠️ Error en frame {frame_count}: {e}")
+        frame_count += 1
         continue
 
-    cumplimiento = validar_epp(detecciones)
-    timestamp_s = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+    cumplimiento = validar_epp(detecciones, names=CLASS_NAMES)
+    timestamp_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
 
-    for x1, y1, x2, y2, obj_id, label in detecciones:
-        estado = cumplimiento.get(obj_id, 'Desconocido')
-        detections_log.append((obj_id, label, timestamp_s, estado))
+    # Una fila por trabajador y cuadro: (ID, Objeto, Tiempo ms, Estado EPP)
+    for worker_id, info in cumplimiento.items():
+        estado = info['estado']
+        detections_log.append((worker_id, 'trabajador', timestamp_ms, estado))
 
-        # Mostrar estado visualmente
+        # Mostrar estado visualmente bajo la caja del trabajador
+        x1, y1, x2, y2 = map(int, info['box'])
+        texto = estado if not info['faltantes'] else f"{estado}: falta {', '.join(info['faltantes'])}"
         color = (0, 255, 0) if estado == 'Cumple' else (0, 0, 255)
-        cv2.putText(processed_frame, estado, (x1, y2 + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+        cv2.putText(processed_frame, texto, (x1, y2 + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
 
     cv2.imshow("Monitoreo - Validación EPP", processed_frame)
     if cv2.waitKey(1) & 0xFF == ord('q'):
@@ -89,4 +79,4 @@ if detections_log:
     except Exception as e:
         print(f"❌ Error generando reporte: {e}")
 else:
-    print("⚠️ No se registraron detecciones para generar reporte.")
+    print("⚠️ No se detectó ningún trabajador: no hay datos para el reporte de EPP.")
