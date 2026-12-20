@@ -90,20 +90,32 @@ Validación y prueba reciben una sola versión de cada foto. El resultado queda 
 |---|---|---|---|---|---|
 | Validación de `train8` reportada al entrenar | 8 (6 copiadas de train) | 0.89 | 0.62 | 0.62 | 0.47 |
 | `train8` en las 6 fotos de `test/` que no aparecen en train | 6 (42 objetos) | 0.77 | 0.34 | 0.35 | 0.15 |
+| Modelo reentrenado con `data_grouped.yaml`, partición de validación | 9 (156 objetos) | 0.43 | 0.24 | 0.24 | 0.09 |
+| Modelo reentrenado con `data_grouped.yaml`, partición de prueba | 9 (129 objetos) | 0.32 | 0.20 | 0.20 | 0.07 |
 
 La primera fila **no mide la generalización**: la mayoría de las imágenes de
-validación estaban también en entrenamiento. La segunda es la estimación honesta que
-hay ahora, pero con 6 fotos es muy imprecisa. Por clase, en esas 6 fotos: casco
-mAP@50 0.63, chaleco 0.41 y zapatos 0.00 (no detecta ninguno). No había guantes ni
-trabajadores en esas fotos.
+validación estaban también en entrenamiento. La segunda es más honesta, pero con 6
+fotos es muy imprecisa. Por clase, en esas 6 fotos: casco mAP@50 0.63, chaleco 0.41 y
+zapatos 0.00 (no detecta ninguno). No había guantes ni trabajadores en esas fotos.
 
-Pendiente: reentrenar con `data_grouped.yaml` y medir en su partición de prueba.
+Las dos últimas filas son el modelo reentrenado con la partición por foto original
+(YOLOv8n, 50 épocas, CPU), con las 165 imágenes del export completo y ninguna imagen
+descartada. Validación y prueba tienen 9 fotos cada una, nunca vistas en entrenamiento
+y con más zapatos y guantes que el test de la fila 2, así que las cifras **no son
+directamente comparables** con las de `train8`. Por clase, en prueba: casco
+mAP@50 0.51, zapatos 0.15, chaleco 0.11 y guantes 0.01. Con tan pocas fotos, la
+conclusión es cualitativa: el modelo reconoce cascos de forma aceptable y el resto de
+clases, mal. Hacen falta más fotos originales para mejorar.
+
+Los pesos reentrenados quedan en `contruction_Monitoring/runs/train/casco_seguridad/`.
+`yolo_model.py` y `detection.py` siguen usando `train8`.
 
 ## Limitaciones
 
 - **El modelo no detecta trabajadores.** Con 3 ejemplos de `trabajador`, en los
   primeros 60 cuadros de `dataset/sample_video.mp4` el modelo solo detecta cascos
-  (188 cajas y ningún trabajador), así que `monitor.py` no puede emitir un veredicto.
+  (188 cajas y ningún trabajador); el modelo reentrenado tampoco detecta ninguno (211
+  zapatos y 64 cascos). Así que `monitor.py` no puede emitir un veredicto.
   Hace falta etiquetar personas en escenas de obra o usar un detector de personas
   preentrenado (por ejemplo, la clase `person` de COCO) para obtener la caja del
   trabajador.
@@ -112,7 +124,8 @@ Pendiente: reentrenar con `data_grouped.yaml` y medir en su partición de prueba
   `test_model.py`.
 - Las rutas de `config.yaml`, `data.yaml` y `detection.py` son absolutas
   (`D:/YOLO/...`).
-- El modelo se entrenó en CPU (unos 27 minutos para 50 épocas).
+- Los modelos se entrenaron en CPU: `train8`, unos 27 minutos para 50 épocas con 69
+  imágenes; el reentrenado, 54 minutos con 112.
 
 ## Uso
 
